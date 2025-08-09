@@ -1,0 +1,138 @@
+#include <BlynkSimpleEsp32.h>
+#include <DHT.h>
+#include <Wire.h>
+
+// Pin configuration
+#define DHTPIN 4        // Pin for DHT11 sensor
+#define DHTTYPE DHT11   // DHT11 sensor type
+#define RAIN_PIN 34     // Pin for raindrop sensor
+#define LDR_PIN 35      // Pin for LDR sensor
+#define MQ_PIN 36       // Pin for MQ135 sensor
+#define TRIG_PIN 25     // Pin for ultrasonic sensor trigger
+#define ECHO_PIN 26     // Pin for ultrasonic sensor echo
+
+// Blynk Auth Token
+char auth[] = "Your_Blynk_Auth_Token";
+
+// WiFi credentials
+const char* ssid = "Weather monitor";
+const char* password = "12345678";
+
+// Set up the DHT sensor
+DHT dht(DHTPIN, DHTTYPE);
+
+// Variables to store sensor readings
+float temperature;
+float humidity;
+int rainLevel;
+int lightLevel;
+int airQuality;
+float waterLevel;
+
+// Set up Blynk
+BlynkTimer timer;
+
+// Set up thresholds for rain and air quality
+int rainThreshold = 500; // Change this value according to your sensor's sensitivity
+int airQualityThreshold = 300; // Based on the MQ135 sensor value range
+float waterLevelThreshold = 10.0; // Example threshold in cm
+
+
+
+void setup() {
+  // Start serial communication for debugging
+  Serial.begin(115200);
+
+  // Connect to Wi-Fi and initialize Blynk
+  Blynk.begin(auth, ssid, password);
+
+  // Initialize the DHT sensor
+  dht.begin();
+
+  // Initialize ultrasonic sensor
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  // Set up timer to update Blynk every second
+  timer.setInterval(1000L, sendData);
+}
+
+void sendData() {
+  // Read sensor data
+  temperature = dht.readTemperature();
+  humidity = dht.readHumidity();
+  rainLevel = analogRead(RAIN_PIN);
+  lightLevel = analogRead(LDR_PIN);
+  airQuality = analogRead(MQ_PIN);
+  waterLevel = measureWaterLevel();
+
+  // Ensure data is valid before sending (DHT sensors might fail sometimes)
+  if (isnan(temperature) || isnan(humidity)) {
+    Serial.println("Failed to read from DHT sensor!");
+    return;
+  }
+
+  // Send data to Blynk
+  Blynk.virtualWrite(V1, temperature);   // Virtual pin for temperature
+  Blynk.virtualWrite(V2, humidity);      // Virtual pin for humidity
+  Blynk.virtualWrite(V3, rainLevel);     // Virtual pin for rainfall
+  Blynk.virtualWrite(V4, lightLevel);    // Virtual pin for light level
+  Blynk.virtualWrite(V5, airQuality);    // Virtual pin for air quality
+  Blynk.virtualWrite(V8, waterLevel);    // Virtual pin for water level
+
+  // Send threshold-based alerts to Blynk
+  if (rainLevel > rainThreshold) {
+    Blynk.virtualWrite(V6, "Heavy Rain Alert!");  // Virtual pin for rain alerts
+  } else {
+    Blynk.virtualWrite(V6, "No Rain");
+  }
+
+  if (airQuality > airQualityThreshold) {
+    Blynk.virtualWrite(V7, "Poor Air Quality!");  // Virtual pin for air quality alerts
+  } else {
+    Blynk.virtualWrite(V7, "Good Air Quality");
+  }
+
+  if (waterLevel < waterLevelThreshold) {
+    Blynk.virtualWrite(V9, "Low Water Level Alert!");  // Virtual pin for water level alerts
+  } else {
+    Blynk.virtualWrite(V9, "Water Level Normal");
+  }
+
+  // Print sensor data to Serial Monitor for debugging
+  Serial.print("Temperature: ");
+  Serial.print(temperature);
+  Serial.print(" °C, Humidity: ");
+  Serial.print(humidity);
+  Serial.print(" %, Rain: ");
+  Serial.print(rainLevel);
+  Serial.print(" , Light: ");
+  Serial.print(lightLevel);
+  Serial.print(" , Air Quality: ");
+  Serial.print(airQuality);
+  Serial.print(" , Water Level: ");
+  Serial.print(waterLevel);
+  Serial.println(" cm");
+}
+
+float measureWaterLevel() {
+  // Measure the water level using ultrasonic sensor
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH);
+  float distance = duration * 0.034 / 2; // Convert to cm
+  return distance;
+}
+
+
+void loop() {
+  // Keep Blynk running to handle data updates and events
+  Blynk.run();
+
+  // Run Blynk timer to send data every second
+  timer.run();
+}
